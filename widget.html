@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Расписание</title>
+<style>
+  :root {
+    --bg:#1c1c1e; --txt:#ffffff; --mut:#8e8e93; --green:#30d158; --blue:#64b5f6;
+    /* единица масштаба: подстраивается под размер виджета */
+    --u: min(0.87vw, 1vh);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:"Segoe UI",Roboto,Arial,sans-serif; }
+  html, body { width:100%; height:100%; background:var(--bg); color:var(--txt); overflow:hidden; }
+
+  .card { width:100%; height:100%; padding:calc(var(--u)*4.5) calc(var(--u)*5); display:flex; flex-direction:column; gap:calc(var(--u)*3); }
+
+  .head { display:flex; justify-content:space-between; align-items:baseline; gap:calc(var(--u)*2); }
+  .title { font-size:calc(var(--u)*6.4); font-weight:700; }
+  .date  { font-size:calc(var(--u)*3.6); color:var(--mut); text-align:right; }
+
+  .main { flex:1; min-height:0; display:flex; gap:calc(var(--u)*4); }
+
+  .list { flex:1.35; min-width:0; display:flex; flex-direction:column; justify-content:space-between; }
+  .row  { display:flex; align-items:baseline; gap:calc(var(--u)*2.6); font-size:calc(var(--u)*5.1); line-height:1.2; }
+  .tm   { color:var(--mut); font-variant-numeric:tabular-nums; flex-shrink:0; font-size:calc(var(--u)*4.4); }
+  .nm   { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .side { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:space-around; }
+  .lbl  { display:flex; align-items:center; gap:calc(var(--u)*1.8); font-size:calc(var(--u)*3.6); color:var(--mut); }
+  .lbl svg { width:calc(var(--u)*4.4); height:calc(var(--u)*4.4); flex-shrink:0; }
+  .big  { font-size:calc(var(--u)*11.5); font-weight:800; line-height:1.05; margin-top:calc(var(--u)*1); white-space:nowrap; }
+  .big small { font-size:.45em; font-weight:700; margin-left:.12em; }
+  .big.g { color:var(--green); }
+  .sub  { font-size:calc(var(--u)*3.4); color:var(--mut); margin-top:calc(var(--u)*0.8); }
+
+  /* узкий высокий виджет — блоки справа переезжают вниз */
+  @media (max-aspect-ratio: 4/5) {
+    .main { flex-direction:column; }
+    .side { flex-direction:row; flex:0 0 auto; gap:calc(var(--u)*4); }
+    .side > div { flex:1; }
+    .big { font-size:calc(var(--u)*9); }
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="head">
+    <div class="title">Расписание</div>
+    <div class="date" id="date"></div>
+  </div>
+
+  <div class="main">
+    <div class="list" id="list"></div>
+
+    <div class="side">
+      <div>
+        <div class="lbl">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#64b5f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Начало уроков
+        </div>
+        <div class="big" id="start">--:--</div>
+        <div class="sub" id="startSub"></div>
+      </div>
+      <div>
+        <div class="lbl">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#30d158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg>
+          Всего уроков
+        </div>
+        <div class="big g" id="count">0</div>
+        <div class="sub" id="endSub"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Начало и конец каждого урока
+  const BELLS = [
+    ["09:00","09:40"], ["09:50","10:30"], ["10:40","11:20"],
+    ["11:50","12:30"], ["12:40","13:20"], ["13:30","14:10"], ["14:20","15:00"]
+  ];
+
+  // Короткие названия, чтобы всё влезало
+  const SCHEDULE = [
+    ["Английский","История","Русский язык","Алгебра","Физкультура","Физкультура","Информатика"],   // Пн
+    ["Биология","Геометрия","Английский","Химия","Физика","Вероятность","География"],              // Вт
+    ["Алгебра","Русский язык","История","География","Физкультура","Литература"],                  // Ср
+    ["Геометрия","Английский","Физика","Химия","Биология","Русский язык","Литература"],            // Чт
+    ["Труд","Труд","Алгебра","Алгебра","ОБЗР","Музыка","История"]                                  // Пт
+  ];
+
+  const DAYS = ["Воскресенье","Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
+  const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+  const toMin = s => { const [h,m] = s.split(":").map(Number); return h*60+m; };
+
+  // Какой день показывать: сегодня, а если уроки закончились или выходной — следующий учебный
+  const now = new Date();
+  const target = new Date(now);
+  const isSchoolDay = d => d.getDay() >= 1 && d.getDay() <= 5;
+
+  if (isSchoolDay(target)) {
+    const n = SCHEDULE[target.getDay()-1].length;
+    if (now.getHours()*60 + now.getMinutes() >= toMin(BELLS[n-1][1])) target.setDate(target.getDate()+1);
+  }
+  while (!isSchoolDay(target)) target.setDate(target.getDate()+1);
+
+  const lessons = SCHEDULE[target.getDay()-1];
+
+  document.getElementById("date").textContent =
+    `${DAYS[target.getDay()]}, ${target.getDate()} ${MONTHS[target.getMonth()]}`;
+
+  document.getElementById("list").innerHTML = lessons.map((name,i) =>
+    `<div class="row"><span class="tm">${BELLS[i][0]}</span><span class="nm">${name}</span></div>`
+  ).join("");
+
+  document.getElementById("start").textContent = BELLS[0][0];
+  document.getElementById("startSub").textContent = lessons[0];
+  document.getElementById("count").textContent = lessons.length;
+  document.getElementById("endSub").textContent = "до " + BELLS[lessons.length-1][1];
+</script>
+</body>
+</html>
