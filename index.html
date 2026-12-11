@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Расписание RGB</title>
+<style>
+  @property --a { syntax:"<angle>"; inherits:true; initial-value:0deg; }
+
+  :root { --bg:#090912; --card:#0f0f1c; --txt:#eef0ff; --mut:#7f84a6; --line:#1d1e33; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:"Segoe UI",Roboto,Arial,sans-serif; -webkit-tap-highlight-color:transparent; }
+  body { background:radial-gradient(circle at 50% 0%, #17172e, var(--bg) 60%); min-height:100vh; display:flex; justify-content:center; padding:18px 12px; color:var(--txt); }
+
+  /* RGB-рамка */
+  .widget {
+    --rgb: conic-gradient(from var(--a), #ff2d55, #ff9f0a, #ffe600, #30d158, #00e5ff, #3d5afe, #d500f9, #ff2d55);
+    position:relative; isolation:isolate; width:100%; max-width:400px; align-self:flex-start;
+    padding:2px; border-radius:24px; background:var(--rgb);
+    animation:spin 5s linear infinite;
+  }
+  .widget::before { content:""; position:absolute; inset:0; border-radius:24px; background:var(--rgb); filter:blur(22px); opacity:.55; z-index:-1; }
+  @keyframes spin { to { --a:360deg; } }
+
+  .inner { background:var(--card); border-radius:22px; overflow:hidden; }
+
+  /* Шапка */
+  .top { padding:18px 20px 16px; background:linear-gradient(180deg,#14142a,var(--card)); }
+  .clock { font-size:40px; font-weight:800; letter-spacing:1px; background:var(--rgb); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .date { font-size:13px; color:var(--mut); margin-top:2px; }
+  .status { margin-top:10px; font-size:14px; font-weight:600; }
+  .bar { height:6px; background:var(--line); border-radius:6px; margin-top:10px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; border-radius:6px; background:linear-gradient(90deg,#ff2d55,#ffe600,#30d158,#00e5ff,#d500f9); background-size:200% 100%; animation:slide 3s linear infinite; transition:width 1s linear; }
+  @keyframes slide { to { background-position:200% 0; } }
+
+  /* Дни */
+  .days { display:flex; gap:6px; padding:10px 12px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .day { flex:1; text-align:center; padding:9px 0; font-size:13px; font-weight:600; color:var(--mut); border-radius:10px; cursor:pointer; background:#13132400; transition:.2s; }
+  .day.today { color:#fff; box-shadow:inset 0 -2px 0 #00e5ff; }
+  .day.active { color:#fff; background:var(--rgb); animation:spin 5s linear infinite; text-shadow:0 1px 4px #0008; }
+
+  /* Список */
+  .list { padding:8px 10px 12px; }
+  .lesson { position:relative; display:flex; align-items:center; gap:12px; padding:11px 10px; margin:2px 0; border-radius:14px; transition:.25s; overflow:hidden; }
+  .num { width:30px; height:30px; flex-shrink:0; border-radius:10px; background:#17182c; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; color:var(--mut); }
+  .info { flex:1; min-width:0; }
+  .name { font-size:15px; font-weight:600; line-height:1.25; }
+  .teacher { font-size:12px; color:var(--mut); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .right { text-align:right; flex-shrink:0; }
+  .time { font-size:13px; font-variant-numeric:tabular-nums; }
+  .cab { display:inline-block; margin-top:3px; font-size:11px; padding:1px 8px; border-radius:20px; background:#17182c; color:#00e5ff; }
+
+  .lesson.done { opacity:.4; }
+  .lesson.now { background:#171832; box-shadow:0 0 0 1px #2c2e55, 0 0 22px #00e5ff22; }
+  .lesson.now::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:linear-gradient(180deg,#ff2d55,#ffe600,#30d158,#00e5ff,#d500f9); animation:hue 4s linear infinite; }
+  .lesson.now .num { background:var(--rgb); color:#fff; animation:spin 5s linear infinite; }
+  .lesson.now .name { color:#fff; }
+  @keyframes hue { to { filter:hue-rotate(360deg); } }
+
+  .break { text-align:center; font-size:11px; color:var(--mut); padding:0; height:0; opacity:0; }
+  .foot { text-align:center; padding:0 0 14px; font-size:11px; color:var(--mut); }
+</style>
+</head>
+<body>
+
+<div class="widget">
+  <div class="inner">
+    <div class="top">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="date" id="date"></div>
+      <div class="status" id="status">...</div>
+      <div class="bar"><i id="prog"></i></div>
+    </div>
+    <div class="days" id="days"></div>
+    <div class="list" id="list"></div>
+    <div class="foot">8 класс · Максим</div>
+  </div>
+</div>
+
+<script>
+  // Звонки
+  const BELLS = [
+    ["09:00","09:40"], ["09:50","10:30"], ["10:40","11:20"],
+    ["11:50","12:30"], ["12:40","13:20"], ["13:30","14:10"], ["14:20","15:00"]
+  ];
+  const DAYS = ["Пн","Вт","Ср","Чт","Пт"];
+  const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+  const WD = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+
+  // [предмет, учитель, кабинет]
+  const T = {
+    ang:  ["Английский язык","Хасанова И. В.",10],
+    his:  ["История","Шнякина Е. В.",7],
+    rus:  ["Русский язык","Харитонова Е. Н.",11],
+    lit:  ["Литература","Харитонова Е. Н.",11],
+    alg:  ["Алгебра (углубл.)","Авилова Т. М.",6],
+    geo:  ["Геометрия","Авилова Т. М.",6],
+    ver:  ["Вероятность и статистика","Авилова Т. М.",6],
+    fiz:  ["Физическая культура","Хасанов М. В.",4],
+    fizm: ["Физкультура / модуль по видам спорта","Хасанов М. В.",4],
+    inf:  ["Информатика","Червякова Е. В.",7],
+    phy:  ["Физика","Червякова Е. В.",7],
+    bio:  ["Биология","Хайруллина О. В.",8],
+    chem: ["Химия","Хайруллина О. В.",8],
+    geog: ["География","Меркулова Л. П.",7],
+    trud: ["Труд (технология)","Никитина О. Н.",2],
+    obzr: ["Основы безопасности и защиты Родины","Антонова В. Ю.",2],
+    mus:  ["Музыка","Дерова Ю. В.",10]
+  };
+  const SCHEDULE = [
+    [T.ang, T.his, T.rus, T.alg, T.fiz, T.fiz, T.inf],        // Пн
+    [T.bio, T.geo, T.ang, T.chem, T.phy, T.ver, T.geog],      // Вт
+    [T.alg, T.rus, T.his, T.geog, T.fizm, T.lit],             // Ср
+    [T.geo, T.ang, T.phy, T.chem, T.bio, T.rus, T.lit],       // Чт
+    [T.trud, T.trud, T.alg, T.alg, T.obzr, T.mus, T.his]      // Пт
+  ];
+
+  const pad = n => String(n).padStart(2,"0");
+  const toMin = s => { const [h,m] = s.split(":").map(Number); return h*60+m; };
+
+  const todayIdx = (new Date().getDay() + 6) % 7;      // Пн=0 … Вс=6
+  const isWorkday = todayIdx <= 4;
+  let sel = isWorkday ? todayIdx : 0;
+
+  function renderDays() {
+    document.getElementById("days").innerHTML = DAYS.map((d,i) =>
+      `<div class="day ${i===sel?"active":""} ${i===todayIdx?"today":""}" onclick="sel=${i};renderAll()">${d}</div>`
+    ).join("");
+  }
+
+  function renderList(curMin) {
+    const showNow = sel === todayIdx;
+    document.getElementById("list").innerHTML = SCHEDULE[sel].map((l,i) => {
+      const [s,e] = BELLS[i].map(toMin);
+      let cls = "";
+      if (showNow) cls = curMin >= s && curMin < e ? "now" : (curMin >= e ? "done" : "");
+      return `<div class="lesson ${cls}">
+        <div class="num">${i+1}</div>
+        <div class="info">
+          <div class="name">${l[0]}</div>
+          <div class="teacher">${l[1]}</div>
+        </div>
+        <div class="right">
+          <div class="time">${BELLS[i][0]}–${BELLS[i][1]}</div>
+          <div class="cab">каб. ${l[2]}</div>
+        </div></div>`;
+    }).join("");
+  }
+
+  function tick() {
+    const now = new Date();
+    const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    document.getElementById("clock").textContent = `${pad(h)}:${pad(m)}:${pad(s)}`;
+    document.getElementById("date").textContent =
+      `${WD[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`;
+
+    const cur = h*60 + m;
+    const sec = cur*60 + s;
+    const st = document.getElementById("status"), pr = document.getElementById("prog");
+    pr.style.width = "0%";
+
+    if (!isWorkday) { st.textContent = "Сегодня выходной 🎉"; return cur; }
+
+    const lessons = SCHEDULE[todayIdx];
+    const first = toMin(BELLS[0][0]);
+    const last = toMin(BELLS[lessons.length-1][1]);
+
+    if (cur < first) { st.textContent = `До первого урока: ${first-cur} мин`; return cur; }
+    if (cur >= last) { st.textContent = "Уроки на сегодня закончились"; pr.style.width = "100%"; return cur; }
+
+    for (let i = 0; i < lessons.length; i++) {
+      const a = toMin(BELLS[i][0])*60, b = toMin(BELLS[i][1])*60;
+      if (sec >= a && sec < b) {
+        const left = Math.ceil((b - sec)/60);
+        st.textContent = `${i+1} урок · ${lessons[i][0]} · ещё ${left} мин`;
+        pr.style.width = ((sec-a)/(b-a)*100).toFixed(1) + "%";
+        return cur;
+      }
+      if (i < lessons.length-1) {
+        const nx = toMin(BELLS[i+1][0])*60;
+        if (sec >= b && sec < nx) {
+          st.textContent = `Перемена · ${Math.ceil((nx-sec)/60)} мин до ${i+2} урока`;
+          pr.style.width = ((sec-b)/(nx-b)*100).toFixed(1) + "%";
+          return cur;
+        }
+      }
+    }
+    return cur;
+  }
+
+  function renderAll() { renderDays(); renderList(tick()); }
+  renderAll();
+
+  let lastMin = -1;
+  setInterval(() => {
+    const cur = tick();
+    if (cur !== lastMin) { lastMin = cur; renderList(cur); }
+  }, 1000);
+</script>
+</body>
+</html>
